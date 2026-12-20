@@ -10,7 +10,7 @@ a filming mod for the skate. replay editor. proper fisheye lenses, camcorder col
 keyframe, a real light on the camera and handheld shake. and it all shows up in your exported clips too, not just on
 screen.
 
-it's a ReSkate.dll with the animator studio (2.1.5, on reskate 20261116) built in, so you keep all the studio stuff
+it's a ReSkate.dll with the animator studio (2.1.7, on reskate 20261215) built in, so you keep all the studio stuff
 and online still works like normal.
 
 **[download it here](https://github.com/vraxa/replay-plus/releases/latest)**

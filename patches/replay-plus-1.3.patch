@@ -1,4 +1,4 @@
-From 0f87ebd16664115569149ddda6de7de7d061f197 Mon Sep 17 00:00:00 2001
+From 1b8402153b200e1e626f14243a6c660cb7ebc8cb Mon Sep 17 00:00:00 2001
 From: vraxa <200693817+vraxa@users.noreply.github.com>
 Date: Thu, 19 Nov 2026 15:05:01 +0000
 Subject: [PATCH] Replay Plus 1.3: the game's own look, a real camera light
@@ -5189,10 +5189,10 @@ index 15ae00b4..cfb61b16 100644
 +double clock_at_share(const Timeline& timeline, double share) noexcept;
  } // namespace dingosdk::replay_shake::export_frames
 diff --git a/Extension/UI/Overlay/overlay_render.cpp b/Extension/UI/Overlay/overlay_render.cpp
-index 7d674bae..00fa2b85 100644
+index 4f2233f1..76d5e203 100644
 --- a/Extension/UI/Overlay/overlay_render.cpp
 +++ b/Extension/UI/Overlay/overlay_render.cpp
-@@ -426,10 +426,14 @@ bool setup_graphics() {
+@@ -431,10 +431,14 @@ bool setup_graphics() {
      };
      const auto emote_count = reserve_chat_emotes(*ImGui::GetIO().Fonts, left());
      reserve_game_images(*ImGui::GetIO().Fonts, left());
@@ -5207,6 +5207,8 @@ index 7d674bae..00fa2b85 100644
      fill_animation_studio_images(*ImGui::GetIO().Fonts);
      if (emote_count)
          dingosdk::logging::printf(dingosdk::logging::Level::info, dingosdk::logging::Channel::graphics,
+
+base-commit: 64abae94a513f432439b46f0afd18790d38af4ba
 -- 
 2.56.0.windows.2
 

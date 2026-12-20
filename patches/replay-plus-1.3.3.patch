@@ -1,0 +1,48 @@
+From ec8daac3458cea3cf294f031151a852d5208d76e Mon Sep 17 00:00:00 2001
+From: vraxa <200693817+vraxa@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 18:40:21 +0000
+Subject: [PATCH] Replay Plus 1.3.3: on Animator Studio 2.1.7 (ReSkate
+ 20261215)
+
+The pad reads and the overlay's drawing moved upstream: R3's layer and the
+hidden buttons go where the game's pad is read now, and the picture pass
+draws under a plugin's screen shader. Plain counts as a released built-in.
+---
+ Extension/ReplayPlus/Test/replay_plus_tests.cpp | 2 ++
+ Extension/ReplayPlus/replay_plus_settings.cpp   | 5 ++---
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/Extension/ReplayPlus/Test/replay_plus_tests.cpp b/Extension/ReplayPlus/Test/replay_plus_tests.cpp
+index 3b0bee66..231ef8a8 100644
+--- a/Extension/ReplayPlus/Test/replay_plus_tests.cpp
++++ b/Extension/ReplayPlus/Test/replay_plus_tests.cpp
+@@ -311,6 +311,8 @@ void preset_tests() {
+     for (const auto& built : built_in_presets()) built_names.push_back(built.name);
+     check(built_names == std::vector<std::string>{"Fisheye 16-9", "Fisheye 4-3", "Plain"}, "three built-in presets: two fisheyes and Plain");
+     const auto older = older_built_in_names(), retired = retired_built_in_names();
++    for (const auto& name : built_names)
++        check(std::find(older.begin(), older.end(), name) != older.end(), name + ": a released built-in, so one deleted stays deleted");
+     for (const auto& name : retired) {
+         check(std::find(older.begin(), older.end(), name) != older.end(), name + ": a retired built-in was one");
+         for (const auto& built : built_in_presets()) check(built.name != name, name + ": a retired built-in is not one now");
+diff --git a/Extension/ReplayPlus/replay_plus_settings.cpp b/Extension/ReplayPlus/replay_plus_settings.cpp
+index 6f49ca37..0782ba19 100644
+--- a/Extension/ReplayPlus/replay_plus_settings.cpp
++++ b/Extension/ReplayPlus/replay_plus_settings.cpp
+@@ -1141,9 +1141,8 @@ std::vector<Preset> built_in_presets() {
+     }
+     return list;
+ }
+-// Every name a released version wrote, so one deleted stays deleted. ("Plain" goes in here too once a version that
+-// writes it has been released: until then everyone who updates is given it once.)
+-std::vector<std::string> older_built_in_names() { return {"Fisheye 16-9", "Fisheye 4-3"}; }
++// Every name a released version wrote, so one deleted stays deleted ("Plain" since 1.3.2).
++std::vector<std::string> older_built_in_names() { return {"Fisheye 16-9", "Fisheye 4-3", "Plain"}; }
+ // Built-ins earlier versions wrote that this one has not; set_up_folders moves the ones still as written into "Older
+ // built-ins" (one saved over, or made anew, is the player's own and stays).
+ std::vector<std::string> retired_built_in_names() { return {}; }
+
+base-commit: 6047bae0da7435ef4156ee44f88727544a9a4ff1
+-- 
+2.56.0.windows.2
+

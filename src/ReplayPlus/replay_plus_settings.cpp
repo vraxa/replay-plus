@@ -1141,9 +1141,8 @@ std::vector<Preset> built_in_presets() {
     }
     return list;
 }
-// Every name a released version wrote, so one deleted stays deleted. ("Plain" goes in here too once a version that
-// writes it has been released: until then everyone who updates is given it once.)
-std::vector<std::string> older_built_in_names() { return {"Fisheye 16-9", "Fisheye 4-3"}; }
+// Every name a released version wrote, so one deleted stays deleted ("Plain" since 1.3.2).
+std::vector<std::string> older_built_in_names() { return {"Fisheye 16-9", "Fisheye 4-3", "Plain"}; }
 // Built-ins earlier versions wrote that this one has not; set_up_folders moves the ones still as written into "Older
 // built-ins" (one saved over, or made anew, is the player's own and stays).
 std::vector<std::string> retired_built_in_names() { return {}; }

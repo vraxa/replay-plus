@@ -1,4 +1,4 @@
-From 9de6a4a8dd2497fef1fd05f3338e32544a833623 Mon Sep 17 00:00:00 2001
+From 096ad3df4ecd909f03309a2f85a08d31666261cf Mon Sep 17 00:00:00 2001
 From: vraxa <200693817+vraxa@users.noreply.github.com>
 Date: Thu, 19 Nov 2026 18:30:54 +0000
 Subject: [PATCH] Replay Plus 1.3.1: exported frames sized by the game's own
@@ -413,6 +413,8 @@ index cfb61b16..75c2bbe9 100644
  // A video being exported, or set up to be (its H.264 setup in the last few seconds): the game's render size and
  // window are not to change under it.
  bool busy() noexcept;
+
+base-commit: 1b8402153b200e1e626f14243a6c660cb7ebc8cb
 -- 
 2.56.0.windows.2
 

@@ -311,6 +311,8 @@ void preset_tests() {
     for (const auto& built : built_in_presets()) built_names.push_back(built.name);
     check(built_names == std::vector<std::string>{"Fisheye 16-9", "Fisheye 4-3", "Plain"}, "three built-in presets: two fisheyes and Plain");
     const auto older = older_built_in_names(), retired = retired_built_in_names();
+    for (const auto& name : built_names)
+        check(std::find(older.begin(), older.end(), name) != older.end(), name + ": a released built-in, so one deleted stays deleted");
     for (const auto& name : retired) {
         check(std::find(older.begin(), older.end(), name) != older.end(), name + ": a retired built-in was one");
         for (const auto& built : built_in_presets()) check(built.name != name, name + ": a retired built-in is not one now");

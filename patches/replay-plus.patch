@@ -1,4 +1,4 @@
-From 49303dfacf9a982d28c47502cf68efdc12275d38 Mon Sep 17 00:00:00 2001
+From e577d4e728ca7cf74b7f7357d461064ffef23fd5 Mon Sep 17 00:00:00 2001
 From: vraxa <200693817+vraxa@users.noreply.github.com>
 Date: Mon, 16 Nov 2026 18:20:03 +0000
 Subject: [PATCH] Replay Plus: a camera kit for the replay editor, on top of
@@ -49,9 +49,9 @@ On Replay Shake (Animator Studio 2.1.5, ReSkate 20261116).
  Extension/ReplayShake/replay_shake_settings.h |   13 +-
  Extension/ReplayShake/replay_shake_view.h     |    1 -
  Extension/UI/Overlay/depth_tap.cpp            |    3 +
- Extension/UI/Overlay/input_capture.cpp        |   29 +-
+ Extension/UI/Overlay/input_capture.cpp        |   32 +-
  Extension/UI/Overlay/overlay_render.cpp       |   12 +-
- 37 files changed, 11369 insertions(+), 125 deletions(-)
+ 37 files changed, 11371 insertions(+), 126 deletions(-)
  create mode 100644 Extension/ReplayPlus/README.md
  create mode 100644 Extension/ReplayPlus/ReplayPlus.cmake
  create mode 100644 Extension/ReplayPlus/Test/replay_plus_tests.cpp
@@ -12063,29 +12063,29 @@ index 9d8e2bd0..628000f2 100644
      bool editor_open{};     // a replay camera is on show (in the replay editor)
      bool shaking{};         // the shake is applied to the views being drawn
 diff --git a/Extension/UI/Overlay/depth_tap.cpp b/Extension/UI/Overlay/depth_tap.cpp
-index 7849d1a3..e16657d7 100644
+index 1beaa4b1..97eaf3d5 100644
 --- a/Extension/UI/Overlay/depth_tap.cpp
 +++ b/Extension/UI/Overlay/depth_tap.cpp
 @@ -1,4 +1,5 @@
  #include "overlay_internal.h"
 +#include "Extension/ReplayPlus/replay_plus_depth.h"
  #include "Engine/Core/Log/logging.h"
+ #include "world_shader.h"
  #include <atomic>
- #include <cstring>
-@@ -96,6 +97,8 @@ void tap_barrier(ID3D12GraphicsCommandList* list, const D3D12_RESOURCE_BARRIER&
- 
- void STDMETHODCALLTYPE hooked_barrier(ID3D12GraphicsCommandList* list, UINT count, const D3D12_RESOURCE_BARRIER* barriers) {
+@@ -100,6 +101,8 @@ void STDMETHODCALLTYPE hooked_barrier(ID3D12GraphicsCommandList* list, UINT coun
      const auto original = original_barrier.load();
+     if (list && barriers && original)
+         for (UINT i = 0; i < count; ++i) viewmodel::capture_depth(list, barriers[i], original);
 +    // Replay Plus's camera light copies the game's main depth here too (Extension/ReplayPlus/replay_plus_depth.cpp).
 +    replay_plus::depth::barriers(list, count, barriers, original);
      if (tap().on.load(std::memory_order_relaxed) && list && barriers) {
          try {
              for (UINT i = 0; i < count; ++i) tap_barrier(list, barriers[i], original);
 diff --git a/Extension/UI/Overlay/input_capture.cpp b/Extension/UI/Overlay/input_capture.cpp
-index a237215f..b83853f5 100644
+index 5e2086bc..e8ae578b 100644
 --- a/Extension/UI/Overlay/input_capture.cpp
 +++ b/Extension/UI/Overlay/input_capture.cpp
-@@ -9,6 +9,7 @@
+@@ -15,6 +15,7 @@
  #include "Extension/Throwdowns/throwdown_kit.h"
  #include "Engine/Game/Input/playstation_report.h"
  #include "Engine/Game/Input/owned_menu_input.h"
@@ -12093,22 +12093,13 @@ index a237215f..b83853f5 100644
  #include <hidsdi.h>
  #include <atomic>
  #include <cmath>
-@@ -51,7 +52,7 @@ bool suppress_challenge_menu() noexcept {
- std::uint16_t game_hidden_buttons() noexcept {
-     if (overlay_input_access) return 0;
-     return static_cast<std::uint16_t>(mode_hidden_buttons.load(std::memory_order_relaxed) |
--        modifier_hidden_buttons() | (suppress_challenge_menu() ? XINPUT_GAMEPAD_START : 0));
-+        modifier_hidden_buttons() | (suppress_challenge_menu() ? XINPUT_GAMEPAD_START : 0) | replay_plus::link::hidden_pad_buttons());
- }
- bool challenge_menu_key(int key) noexcept {
-     return key==VK_ESCAPE && suppress_challenge_menu();
-@@ -471,10 +472,21 @@ DWORD WINAPI captured_front(DWORD user, XINPUT_STATE* output) {
-     }
+@@ -593,15 +594,27 @@ DWORD WINAPI captured_front(DWORD user, XINPUT_STATE* output) {
+     const auto returned_result = [&]() -> DWORD {
      if (result == ERROR_SUCCESS && output) note_xinput(user, *output);
      // Only the game gets a scripted pad (the character room's walk): ReSkate's own reads get the real one.
--    if (outer && output && scripted_pad(user, *output)) return ERROR_SUCCESS;
+-    if (outer && output && scripted_pad(user, *output, &sdk_written)) return ERROR_SUCCESS;
 +    // (Replay Plus's R3 layer, replay_plus_link.h pad_filter, applies to it as to the pad.)
-+    if (outer && output && scripted_pad(user, *output)) {
++    if (outer && output && scripted_pad(user, *output, &sdk_written)) {
 +        (void)replay_plus::link::pad_filter(output->Gamepad.wButtons, output->Gamepad.bLeftTrigger, output->Gamepad.bRightTrigger,
 +                                            output->Gamepad.sThumbRX, output->Gamepad.sThumbRY);
 +        output->Gamepad.wButtons &= static_cast<WORD>(~replay_plus::link::hidden_pad_buttons());
@@ -12116,22 +12107,38 @@ index a237215f..b83853f5 100644
 +    }
      if (result == ERROR_SUCCESS && output) {
          // A menu holding the pad drops any plugin's stand-in for this controller, so it is not replayed once the menu closes.
-         if (capture) (void)input::pad_outputs().read(0, GetTickCount64(), false);
+         if (capture) (void)native_input_source::read_pad_output(0, GetTickCount64(), false);
 +        // Replay Plus: R3 is its button in the replay editor (replay_plus_link.h pad_filter).
 +        if (outer && !capture &&
 +            replay_plus::link::pad_filter(output->Gamepad.wButtons, output->Gamepad.bLeftTrigger, output->Gamepad.bRightTrigger,
 +                                          output->Gamepad.sThumbRX, output->Gamepad.sThumbRY))
 +            output->dwPacketNumber ^= 0x20000000u;
-         // The buttons a plugin keeps from the game are let go here too (upstream 2.1.4-5: with Steam's overlay answering the
-         // game first they reached it): game_hidden_buttons has them, and finish_gamepad_read lets them go on the game's read.
-         finish_gamepad_read(*output, outer, capture, hidden, [user](XINPUT_STATE& pad) { game_pad_read(user, &pad); });
-@@ -935,7 +947,13 @@ DWORD WINAPI captured_xinput(DWORD user, XINPUT_STATE* output) {
-     }
+         // The buttons a plugin keeps from the game, here too: with Steam's overlay answering the game first
+         // (Steam Input, for an Xbox pad or a PlayStation pad through it), its read goes on to XInput's own
+         // entry point inside OverlayInputAccess, where captured_xinput leaves them, so they reached the game.
+         // The studio's modifier buttons are let go the same way.
+-        const auto hidden = outer ? static_cast<std::uint16_t>(gameplay_hidden_buttons() | modifier_hidden_buttons()) : std::uint16_t{};
++        const auto hidden = outer ? static_cast<std::uint16_t>(gameplay_hidden_buttons() | modifier_hidden_buttons() |
++            replay_plus::link::hidden_pad_buttons()) : std::uint16_t{};
+         const auto passed = menu_controls_pass() ? static_cast<std::uint16_t>(input::menu_button) : std::uint16_t{};
+         finish_gamepad_read(*output, outer, capture, hidden, passed, [user, menu](XINPUT_STATE& pad) {
+             game_pad_read(user, &pad);
+@@ -1116,7 +1129,7 @@ DWORD WINAPI captured_xinput(DWORD user, XINPUT_STATE* output) {
+     const bool capture = block_polled_input();
+     const auto hidden = overlay_input_access ? std::uint16_t{} : static_cast<std::uint16_t>(
+         gameplay_hidden_buttons() | modifier_hidden_buttons() |
+-        (suppress_challenge_menu()?XINPUT_GAMEPAD_START:0));
++        (suppress_challenge_menu()?XINPUT_GAMEPAD_START:0) | replay_plus::link::hidden_pad_buttons());
+     const auto entry_error = GetLastError();
+     native_input_source::Poll passive_poll;
+     native_input_source::begin(game_poll, user, passive_poll);
+@@ -1135,7 +1148,13 @@ DWORD WINAPI captured_xinput(DWORD user, XINPUT_STATE* output) {
+     const auto returned_result = [&]() -> DWORD {
      if (result == ERROR_SUCCESS && output) note_xinput(user, *output);
      // Only the game gets a scripted pad (the character room's walk): ReSkate's own reads get the real one.
--    if (game_poll && output && scripted_pad(user, *output)) return ERROR_SUCCESS;
+-    if (game_poll && output && scripted_pad(user, *output, &sdk_written)) return ERROR_SUCCESS;
 +    // (Replay Plus's R3 layer, replay_plus_link.h pad_filter, applies to it as to the pad.)
-+    if (game_poll && output && scripted_pad(user, *output)) {
++    if (game_poll && output && scripted_pad(user, *output, &sdk_written)) {
 +        (void)replay_plus::link::pad_filter(output->Gamepad.wButtons, output->Gamepad.bLeftTrigger, output->Gamepad.bRightTrigger,
 +                                            output->Gamepad.sThumbRX, output->Gamepad.sThumbRY);
 +        output->Gamepad.wButtons &= static_cast<WORD>(~replay_plus::link::hidden_pad_buttons());
@@ -12140,20 +12147,20 @@ index a237215f..b83853f5 100644
      if (game_poll && result != ERROR_SUCCESS && user == 0 && output && test_pad_connected()) {
          *output = {};
          return ERROR_SUCCESS;
-@@ -943,6 +961,11 @@ DWORD WINAPI captured_xinput(DWORD user, XINPUT_STATE* output) {
+@@ -1143,6 +1162,11 @@ DWORD WINAPI captured_xinput(DWORD user, XINPUT_STATE* output) {
      if (result == ERROR_SUCCESS && output) {
          // A menu holding the pad drops any plugin's stand-in for this controller, so it is not replayed once the menu closes.
-         if (capture) (void)input::pad_outputs().read(0, GetTickCount64(), false);
+         if (capture) (void)native_input_source::read_pad_output(0, GetTickCount64(), false);
 +        // Replay Plus: R3 is its button in the replay editor (replay_plus_link.h pad_filter).
 +        if (game_poll && !capture &&
 +            replay_plus::link::pad_filter(output->Gamepad.wButtons, output->Gamepad.bLeftTrigger, output->Gamepad.bRightTrigger,
 +                                          output->Gamepad.sThumbRX, output->Gamepad.sThumbRY))
 +            output->dwPacketNumber ^= 0x20000000u;
-         finish_gamepad_read(*output, game_poll, capture, hidden, [user](XINPUT_STATE& pad) { game_pad_read(user, &pad); });
-     }
-     return result;
+         // The game must notice a neutral state even if the physical packet did not change between opening the menu and its
+         // next controller poll: finish_gamepad_read flips the packet number.
+         const auto passed = menu_controls_pass() ? static_cast<std::uint16_t>(input::menu_button) : std::uint16_t{};
 diff --git a/Extension/UI/Overlay/overlay_render.cpp b/Extension/UI/Overlay/overlay_render.cpp
-index f02e2373..7d674bae 100644
+index 3fe5fdf3..4f2233f1 100644
 --- a/Extension/UI/Overlay/overlay_render.cpp
 +++ b/Extension/UI/Overlay/overlay_render.cpp
 @@ -6,6 +6,7 @@
@@ -12162,35 +12169,35 @@ index f02e2373..7d674bae 100644
  #include "screen_look.h"
 +#include "Extension/ReplayPlus/replay_plus_overlay.h"
  #include "animation_studio_images.h"
- #include "viewmodel.h"
- #include "park_previews.h"
-@@ -116,6 +117,7 @@ void destroy_graphics() {
-     for (auto& upload : s.store_uploads) upload.Reset();
-     store_icons_lost();
+ #include "screen_shader.h"
+ #include "world_shader.h"
+@@ -120,6 +121,7 @@ void destroy_graphics() {
      screen_look::release();
+     screen_shader::release();
+     world_shader::release();
 +    replay_plus::overlay::release();
      viewmodel::release();
      s.commands.Reset(); s.rtvs.Reset(); s.srvs.Reset(); s.fence.Reset(); s.device.Reset();
      if (s.fence_event) CloseHandle(s.fence_event);
-@@ -1035,6 +1037,8 @@ void render(IDXGISwapChain* presented, UINT flags) {
-     const bool grab_frame = frame_grab_pending() || depth_tap_pending() || depth_probe_pending();
-     // A plugin's screen look is drawn under every frame it asks for (reskate.screen.look).
+@@ -1048,6 +1050,8 @@ void render(IDXGISwapChain* presented, UINT flags) {
      const bool look_frame = screen_look::pending();
+     // And a plugin's own screen shader (reskate.screen.shader).
+     const bool shader_frame = screen_shader::pending();
 +    // Replay Plus's picture pass and its panel (Extension/ReplayPlus), while the replay editor wants them.
 +    const bool plus_frame = replay_plus::overlay::pending();
      // And a plugin's viewmodel (reskate.viewmodel), or its pictures still going up to the GPU.
      const bool viewmodel_frame = viewmodel::pending();
      if (trainer_open_requested()) s.visible.store(true);
-@@ -1057,7 +1061,7 @@ void render(IDXGISwapChain* presented, UINT flags) {
-         }
+@@ -1071,7 +1075,7 @@ void render(IDXGISwapChain* presented, UINT flags) {
          // Hidden, the overlay still draws while a notice or chat line is on screen.
          if (s.loaded_notice_posted && !notices_pending() && !chat_frame && !game_text_frame && !skate_hud_frame &&
--            !nametag_frame && !plugins_frame && !item_browser_frame && !perf_frame && !hub_frame && !map_download_frame && !mod_apply_frame && !look_frame &&
-+            !nametag_frame && !plugins_frame && !item_browser_frame && !perf_frame && !hub_frame && !map_download_frame && !mod_apply_frame && !look_frame && !plus_frame &&
-             !viewmodel_frame && !grab_frame && !animation_studio_loading_pending()) return;
+             !nametag_frame && !plugins_frame && !item_browser_frame && !perf_frame && !hub_frame && !map_download_frame && !mod_apply_frame && !look_frame &&
+-            !shader_frame && !viewmodel_frame && !grab_frame && !animation_studio_loading_pending()) return;
++            !shader_frame && !plus_frame && !viewmodel_frame && !grab_frame && !animation_studio_loading_pending()) return;
      } else if (!s.ui_was_interactive) {
          s.ui_was_interactive = true;
-@@ -1136,9 +1140,10 @@ void render(IDXGISwapChain* presented, UINT flags) {
+         s.last_model = {}; // Reopening immediately reads fresh state.
+@@ -1149,9 +1153,10 @@ void render(IDXGISwapChain* presented, UINT flags) {
      draw_chat();
      if (mod_apply_frame) draw_mod_apply_card();
      draw_map_download();
@@ -12202,16 +12209,16 @@ index f02e2373..7d674bae 100644
      const auto upload_slot = static_cast<std::size_t>(s.submitted_draws % s.upload_fences.size());
      // The ImGui backend rotates upload buffers by submitted draw count, while
      // command allocators rotate by swapchain index. Wait for both exact owners
-@@ -1184,6 +1189,8 @@ void render(IDXGISwapChain* presented, UINT flags) {
-         };
+@@ -1198,6 +1203,8 @@ void render(IDXGISwapChain* presented, UINT flags) {
+         target.draw_surface_overlay=render_viewmodel_surface;
          (void)viewmodel::record(target);
      }
 +    // Replay Plus's lens, grade, bars and hood, under the screen look and ImGui (a heap of its own; the back buffer left in PRESENT).
 +    if (plus_frame) (void)replay_plus::overlay::record({.device = s.device.Get(), .commands = s.commands.Get(), .buffer = frame.buffer.Get(), .rtv = frame.rtv, .format = frame.buffer->GetDesc().Format, .transfer = output_transfer, .white_nits = output_white_nits, .wait_idle = [] { return completed(state().next_fence, render_fence_timeout_ms); }, .queue = s.queue.Get()});
-     if (look_frame) {
-         // Drawn first, so ImGui draws over it. It leaves the back buffer in PRESENT, as it found it.
-         ID3D12DescriptorHeap* look_heaps[] = {s.srvs.Get()};
-@@ -1211,6 +1218,7 @@ void render(IDXGISwapChain* presented, UINT flags) {
+     if (shader_frame) {
+         // A plugin's own shader, first: the look (a camcorder) over what it drew, then ImGui. It leaves the back
+         // buffer in PRESENT, as it found it.
+@@ -1253,6 +1260,7 @@ void render(IDXGISwapChain* presented, UINT flags) {
      ID3D12DescriptorHeap* heaps[] = {s.srvs.Get()};
      s.commands->SetDescriptorHeaps(1, heaps);
      ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), s.commands.Get());
@@ -12220,7 +12227,7 @@ index f02e2373..7d674bae 100644
      s.commands->ResourceBarrier(1, &barrier);
      ImGui::SetCurrentContext(previous);
 
-base-commit: d398b42314dd0beb5acbc6c3ce670ae05d6187df
+base-commit: 72b35a3a81ea7054fbc37151b6a768e53fdcee53
 -- 
 2.56.0.windows.2
 

@@ -1,4 +1,4 @@
-From d398b42314dd0beb5acbc6c3ce670ae05d6187df Mon Sep 17 00:00:00 2001
+From 72b35a3a81ea7054fbc37151b6a768e53fdcee53 Mon Sep 17 00:00:00 2001
 From: vraxa <200693817+vraxa@users.noreply.github.com>
 Date: Sun, 11 Oct 2026 22:44:04 +0100
 Subject: [PATCH] Replay Shake: a camera shake for the replay editor, set per
@@ -82,7 +82,7 @@ On Animator Studio 2.1.5 (ReSkate 20261116).
  create mode 100644 Extension/ReplayShake/tools/update-reskate.ps1
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 0113703f..002160bb 100644
+index f0bdbf85..0e4b7b3d 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -24,6 +24,7 @@ if(WIN32)
@@ -8992,19 +8992,19 @@ index 00000000..0c07564f
 +    Pop-Location
 +}
 diff --git a/Extension/UI/Overlay/skate_menu_internal.h b/Extension/UI/Overlay/skate_menu_internal.h
-index 7302a792..408266e1 100644
+index 7694a61b..d687318e 100644
 --- a/Extension/UI/Overlay/skate_menu_internal.h
 +++ b/Extension/UI/Overlay/skate_menu_internal.h
-@@ -179,6 +179,8 @@ void music_page(SkateMenu&, const Model&, const CallbacksV3&);
- void animator_studio_page(SkateMenu&, const Model&, const CallbacksV3&);
- // Settings > REPLAYS (skate_menu_settings.cpp): the replay editor's keyframe smoothing and export quality.
+@@ -181,6 +181,8 @@ void animator_studio_page(SkateMenu&, const Model&, const CallbacksV3&);
  void replays_page(SkateMenu&, const Model&, const CallbacksV3&);
+ // Settings > Performance > SHADERS (skate_menu_shaders.cpp): the plugins' shaders on, turned off and put in order by the player.
+ void shaders_card(SkateMenu&);
 +// Settings > REPLAY SHAKE (Extension/ReplayShake/replay_shake_page.cpp): the replay editor's camera shake.
 +void replay_page(SkateMenu&, const Model&, const CallbacksV3&);
  // Extension/Trainer/trainer_page.cpp: the SANDBOX page (once the Trainer).
  void trainer_page(SkateMenu&, const Model&, const CallbacksV3&);
  bool trainer_page_wanted();
-@@ -232,6 +234,7 @@ enum Page {
+@@ -234,6 +236,7 @@ enum Page {
  // Settings' tabs, in the order they show.
  inline constexpr int settings_controls_tab = 0, settings_screen_tab = 1, settings_performance_tab = 2, settings_music_tab = 3,
                       settings_replays_tab = 4;
@@ -9013,10 +9013,10 @@ index 7302a792..408266e1 100644
  void open_page(SkateMenu&, int page, int tab = -1);
  
 diff --git a/Extension/UI/Overlay/skate_menu_settings.cpp b/Extension/UI/Overlay/skate_menu_settings.cpp
-index 52bd66ab..69add762 100644
+index 6fc5f41b..6a29e552 100644
 --- a/Extension/UI/Overlay/skate_menu_settings.cpp
 +++ b/Extension/UI/Overlay/skate_menu_settings.cpp
-@@ -311,7 +311,7 @@ void replays_page(SkateMenu& menu, const Model& model, const CallbacksV3& callba
+@@ -312,7 +312,7 @@ void replays_page(SkateMenu& menu, const Model& model, const CallbacksV3& callba
  }
  
  void settings_page(SkateMenu& menu, const Model& model, const CallbacksV3& callbacks) {
@@ -9025,7 +9025,7 @@ index 52bd66ab..69add762 100644
      ImGui::PushID(menu.settings_tab);
      ImGui::BeginChild("settings-tab", ImVec2(0, page_body_height(menu)), ImGuiChildFlags_NavFlattened);
      switch (menu.settings_tab) {
-@@ -320,6 +320,7 @@ void settings_page(SkateMenu& menu, const Model& model, const CallbacksV3& callb
+@@ -321,6 +321,7 @@ void settings_page(SkateMenu& menu, const Model& model, const CallbacksV3& callb
      case settings_performance_tab: performance_page(menu, model, callbacks); break;
      case settings_music_tab: music_page(menu, model, callbacks); break;
      case settings_replays_tab: replays_page(menu, model, callbacks); break;
@@ -9034,27 +9034,27 @@ index 52bd66ab..69add762 100644
      ImGui::EndChild();
      ImGui::PopID();
 diff --git a/Runtime/client_tick.cpp b/Runtime/client_tick.cpp
-index ee3c0f74..f54a0463 100644
+index 2f832ee5..80a873ca 100644
 --- a/Runtime/client_tick.cpp
 +++ b/Runtime/client_tick.cpp
-@@ -1,6 +1,7 @@
- #include "Extension/AnimationStudio/anim_studio.h"
+@@ -4,6 +4,7 @@
+ #include "Extension/UI/Overlay/input_capture.h"
  #include "Extension/Rendering/plugin_effects.h"
  #include "runtime_internal.h"
 +#include "Extension/ReplayShake/replay_shake.h"
  #include "Extension/Customization/developer_hoodie.h"
  #include "Extension/Customization/developer_board.h"
  #include "Extension/Assets/live_mods.h"
-@@ -1212,6 +1213,7 @@ void update_model(std::uintptr_t client, TickState& frame) {
-         dingosdk::plugins::on_client_tick();
-         dingosdk::plugins::tick_plugin_settings();
+@@ -1255,6 +1256,7 @@ void update_model(std::uintptr_t client, TickState& frame) {
+         // was all that sent one).
+         dingosdk::send_waiting_teleport();
      }
 +    dingosdk::replay_shake::tick(r.base, state);
      if (!has_request && now < r.next_model && state == r.previous_state) return;
      r.next_model = now + 500;
      DINGO_PROFILE_ZONE("tick/update_model/world model (500 ms)");
 diff --git a/Runtime/runtime_init.cpp b/Runtime/runtime_init.cpp
-index 597f6829..9e9f01b7 100644
+index 87289614..f8726f93 100644
 --- a/Runtime/runtime_init.cpp
 +++ b/Runtime/runtime_init.cpp
 @@ -3,6 +3,7 @@
@@ -9065,7 +9065,7 @@ index 597f6829..9e9f01b7 100644
  #include "Extension/Customization/item_browser.h"
  #include "Extension/Rendering/Capture/capture_runtime.h"
  #include "bootstrap.h"
-@@ -514,6 +515,8 @@ extern "C" __declspec(dllexport) BOOL WINAPI DingoSDKDebugInitialize() {
+@@ -520,6 +521,8 @@ extern "C" __declspec(dllexport) BOOL WINAPI DingoSDKDebugInitialize() {
          const bool camera_hook = dingosdk::start_camera_observer(r.base);
          record("{\"event\":\"camera_observer_initialized\",\"active\":" + std::string(camera_hook ? "true" : "false") + "}");
          (void)dingosdk::start_no_bail(r.base);
@@ -9075,7 +9075,7 @@ index 597f6829..9e9f01b7 100644
          record("{\"event\":\"plugins_initialized\",\"active\":" + std::string(plugins ? "true" : "false") + "}");
          // What plugins reach of the skater's physics, its x-ray and skate.'s HUD corner; the game's
 
-base-commit: dcbb767f7c8bc9e66be888b82076810c7295a6b6
+base-commit: 6f9a006aaa531ffbd03857deb4c97387df706106
 -- 
 2.56.0.windows.2
 

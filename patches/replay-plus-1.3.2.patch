@@ -1,4 +1,4 @@
-From 265b5359531dc98597fe3e9e3355fd1277fb5d04 Mon Sep 17 00:00:00 2001
+From 6047bae0da7435ef4156ee44f88727544a9a4ff1 Mon Sep 17 00:00:00 2001
 From: vraxa <200693817+vraxa@users.noreply.github.com>
 Date: Sat, 21 Nov 2026 18:07:38 +0000
 Subject: [PATCH] Replay Plus 1.3.2: the editor's colours as exported, keys
@@ -11874,6 +11874,8 @@ index 75c2bbe9..7940f793 100644
 +// chunks; with no timeline known, on from the editor's clock.
 +double time_by_frames(const Timeline& timeline, double clock, double along) noexcept;
  } // namespace dingosdk::replay_shake::export_frames
+
+base-commit: 096ad3df4ecd909f03309a2f85a08d31666261cf
 -- 
 2.56.0.windows.2
 
